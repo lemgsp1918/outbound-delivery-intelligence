@@ -212,12 +212,38 @@ def montar(motor, out):
     return rows, meta, inconc, orf
 
 
+TARGET_DATE = 'Microsoft.VSTS.Scheduling.TargetDate'
+
+
+def data_brt(valor):
+    """Target Date do ADO (UTC, ex.: '2026-12-07T03:00:00Z') -> data em Brasília 'AAAA-MM-DD' (UTC-3, sem horário
+    de verão), a mesma que o card do ADO mostra a um usuário no fuso de Brasília. Vazio/None -> None."""
+    if not valor:
+        return None
+    from datetime import datetime, timedelta, timezone
+    dt = datetime.fromisoformat(str(valor).strip().replace('Z', '+00:00'))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone(timedelta(hours=-3))).date().isoformat()
+
+
+def target_dates(motor, out):
+    """Mapa {"<id>": "AAAA-MM-DD"} das Tasks do universo que têm Target Date (as sem data ficam fora do mapa)."""
+    td = {}
+    for t in sorted(out):
+        d = data_brt(motor.items[t].get(TARGET_DATE))
+        if d:
+            td[str(t)] = d
+    return td
+
+
 if __name__ == '__main__':
     dados = json.load(open(sys.argv[1], encoding='utf-8'))
     m = Motor(dados)
     carry = json.load(open(sys.argv[3])) if len(sys.argv) > 3 else []
     out = m.classificar(carry)
     rows, meta, inconc, orf = montar(m, out)
-    json.dump({'rows': rows, 'meta': meta, 'inconc': inconc, 'orf': orf, 'universo_ids': sorted(out)}, open(sys.argv[2], 'w', encoding='utf-8'),
+    json.dump({'rows': rows, 'meta': meta, 'inconc': inconc, 'orf': orf, 'td': target_dates(m, out), 'universo_ids': sorted(out)},
+              open(sys.argv[2], 'w', encoding='utf-8'),
               ensure_ascii=False, separators=(',', ':'))
     print('associadas', len(rows), 'inconclusivas', len(inconc), 'sem associação', len(orf), 'universo', len(out))
